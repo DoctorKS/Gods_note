@@ -20,6 +20,7 @@ export type Note = {
   title: string;
   createdAt: string;
   cover: string | Blob | null;
+  woundCount?: number;
   sample?: number;
 };
 

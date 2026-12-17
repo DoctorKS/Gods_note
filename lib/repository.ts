@@ -11,11 +11,12 @@ const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 export const supabase = projectUrl && publishableKey ? createClient(projectUrl, publishableKey) : null;
 
-type NoteRow = { id: string; collection_id: string; title: string; created_at: string; cover_path: string | null; deleted_at: string | null };
+type NoteRow = { id: string; collection_id: string; title: string; created_at: string; cover_path: string | null; deleted_at: string | null; note_pages?: { count: number }[] };
 type CollectionRow = { id: string; title: string; buddhist_year: number | null; trashed_at: string | null };
 type PageRow = { page_number: number; kind: NotePage["kind"]; image_path: string | null; page_ratio: number; strokes: NotePage["strokes"] };
 type ApiError = { message: string; code?: string };
 const collectionColumns = "id,title,buddhist_year,trashed_at";
+const noteColumns = "id,collection_id,title,created_at,cover_path,deleted_at,note_pages(count)";
 
 function fromCollectionRow({ id, title, buddhist_year, trashed_at }: CollectionRow): Collection {
   return { id, title, year: buddhist_year ?? undefined, trashedAt: trashed_at ?? undefined };
@@ -29,7 +30,7 @@ function validateWoundPhotos(photos: WoundPhoto[]) {
 }
 
 function fromNoteRow(row: NoteRow): Note {
-  return { id: row.id, collectionId: row.collection_id, title: row.title, createdAt: row.created_at, cover: row.cover_path };
+  return { id: row.id, collectionId: row.collection_id, title: row.title, createdAt: row.created_at, cover: row.cover_path, woundCount: row.note_pages?.[0]?.count ?? 0 };
 }
 
 function unwrap<T>({ data, error }: { data: T | null; error: ApiError | null }): T {
@@ -86,7 +87,7 @@ export function cloudRepository(owner: string): NoteRepository {
     async list() {
       const [collections, notes] = await Promise.all([
         readPages<CollectionRow>((from, to) => client.from("collections").select(collectionColumns).order("created_at").order("id").range(from, to)),
-        readPages<NoteRow>((from, to) => client.from("notes").select("id,collection_id,title,created_at,cover_path,deleted_at").order("id").range(from, to)),
+        readPages<NoteRow>((from, to) => client.from("notes").select(noteColumns).eq("note_pages.kind", "wound").order("id").range(from, to)),
       ]);
       const activeNotes = notes.filter((note) => !note.deleted_at);
       for (const note of notes) {
@@ -131,7 +132,9 @@ export function cloudRepository(owner: string): NoteRepository {
           p_page_ratio: note.ratio ?? DEFAULT_PAGE_RATIO,
         };
         const request = woundPaths.length ? client.rpc("create_note_with_wounds", { ...fields, p_wounds: woundPaths }) : client.rpc("create_note", fields);
-        const row = unwrap<NoteRow>(await request.single());
+        unwrap<NoteRow>(await request.single());
+        const row = unwrap<NoteRow>(await client.from("notes").select(noteColumns)
+          .eq("id", note.id).eq("note_pages.kind", "wound").single());
         return fromNoteRow(row);
       } catch (error) {
         if (error instanceof DuplicateNoteNameError && (imagePath || coverPath || wounds.length)) {
@@ -219,8 +222,11 @@ function createDemoLibrary(): DemoLibrary {
 
 export const demoRepository: NoteRepository = {
   async list() {
-    const { collections, notes } = await get<DemoLibrary>(demoKey) ?? createDemoLibrary();
-    return { collections, notes };
+    const library = await get<DemoLibrary>(demoKey) ?? createDemoLibrary();
+    return {
+      collections: library.collections,
+      notes: library.notes.map((note) => ({ ...note, woundCount: demoPages(library, note.id).filter((page) => page.kind === "wound").length })),
+    };
   },
   async createCollection(collection) {
     let result = collection;
@@ -262,6 +268,7 @@ export const demoRepository: NoteRepository = {
         library.pages[note.id] = [firstPage(input.image ?? null, input.ratio)];
       }
       if (wounds.length) addDemoWounds(library, note.id, wounds);
+      note.woundCount = demoPages(library, note.id).filter((page) => page.kind === "wound").length;
       return library;
     });
     return note;

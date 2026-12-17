@@ -247,7 +247,12 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
                   {notes.length > 0 ? <div className="note-grid">{notes.map((note) =>
                     <div className="note-tile" key={note.id}>
                       <button className="note-card" type="button" title={note.title} onClick={() => showNote(note)}>
-                        <span className="note-cover">{note.cover ? <MediaImage source={note.cover} repository={repository} className="cover-image" lazy /> : <PreviewSheet title={note.title} sample={note.sample} />}</span>
+                        <span className="note-cover">
+                          {note.cover ? <MediaImage source={note.cover} repository={repository} className="cover-image" lazy /> : <PreviewSheet title={note.title} sample={note.sample} />}
+                          {(note.woundCount ?? 0) > 0 && <span className="wound-count" title={`${note.woundCount} wound photos`}>
+                            <Images size={14} aria-hidden="true" /><span className="visually-hidden">Wound photos: </span>{note.woundCount}
+                          </span>}
+                        </span>
                         <span className="note-name">{note.title}</span>
                       </button>
                       <button className="icon-button note-options" type="button" aria-label={`Actions for ${note.title}`} title="Document actions" onClick={() => setDocumentAction({ kind: "menu", note })}>
@@ -288,7 +293,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
         setNotice(`${count} ${count === 1 ? "document" : "documents"} saved.`);
       }} />}
     {modal === "wound" && activeLibrary && <WoundUpload library={activeLibrary} repository={repository} destination={destination?.id}
-      onClose={() => setModal(undefined)} onDone={(note, pageNumber) => { setModal(undefined); showNote(note, pageNumber); }} />}
+      onClose={() => setModal(undefined)} onDone={(note, pageNumber) => { void loadLibrary(); setModal(undefined); showNote(note, pageNumber); }} />}
     {modal === "backup" && activeLibrary && <BackupDialog library={activeLibrary} repository={repository} onClose={() => setModal(undefined)} />}
     {modal === "trash" && library && <TrashDialog tables={trash} notes={library.notes} onClose={() => setModal(undefined)}
       onRestore={(table) => setTableTrashed(table, false)} />}
