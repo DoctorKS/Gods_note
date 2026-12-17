@@ -66,7 +66,7 @@ export function WoundUpload({ library, repository, destination, onClose, onDone 
   repository: NoteRepository;
   destination?: string;
   onClose: () => void;
-  onDone: (note: Note) => void;
+  onDone: (note: Note, pageNumber: number) => void;
 }) {
   const [noteId, setNoteId] = useState(() => (library.notes.find((note) => note.collectionId === destination) ?? library.notes[0])?.id ?? "");
   const [photos, setPhotos] = useState<WoundPhoto[]>([]);
@@ -82,8 +82,8 @@ export function WoundUpload({ library, repository, destination, onClose, onDone 
     setAttempted(true);
     setSaving(true);
     try {
-      await repository.appendWoundPhotos(selected.id, photos);
-      onDone(selected);
+      const pageNumber = await repository.appendWoundPhotos(selected.id, photos);
+      onDone(selected, pageNumber);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add wound photos.");
     } finally {

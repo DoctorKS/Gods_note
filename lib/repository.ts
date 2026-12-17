@@ -158,6 +158,13 @@ export function cloudRepository(owner: string): NoteRepository {
         if (error.message === "This document is unavailable.") await images.remove(paths).catch(() => {});
         throw new Error(error.message);
       }
+      const pages = unwrap<Pick<PageRow, "page_number" | "image_path">[]>(await client.from("note_pages")
+        .select("page_number,image_path").eq("note_id", id).eq("kind", "wound")
+        .in("image_path", paths).order("page_number"));
+      if (!pages.length || new Set(pages.map(({ image_path }) => image_path)).size !== new Set(paths).size) {
+        throw new Error("Could not confirm the added wound pages. Please retry.");
+      }
+      return pages[0].page_number;
     },
     async openNote(id) {
       const pages = await readPages<PageRow>((from, to) => client.from("note_pages")
@@ -279,11 +286,15 @@ export const demoRepository: NoteRepository = {
   },
   async appendWoundPhotos(id, photos) {
     validateWoundPhotos(photos);
+    let firstAddedPage = 0;
     await update<DemoLibrary>(demoKey, (stored) => {
       const library = stored ?? createDemoLibrary();
       addDemoWounds(library, id, photos);
+      const photoIds = new Set(photos.map((photo) => photo.id));
+      firstAddedPage = demoPages(library, id).find((page) => page.photoId && photoIds.has(page.photoId))!.number;
       return library;
     });
+    return firstAddedPage;
   },
   async openNote(id) {
     const library = await get<DemoLibrary>(demoKey) ?? createDemoLibrary();

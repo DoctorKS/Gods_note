@@ -67,7 +67,7 @@ export interface NoteRepository {
   createNote(note: NewNote): Promise<Note>;
   renameNote(id: string, title: string): Promise<void>;
   deleteNote(id: string): Promise<void>;
-  appendWoundPhotos(id: string, photos: WoundPhoto[]): Promise<void>;
+  appendWoundPhotos(id: string, photos: WoundPhoto[]): Promise<number>;
   openNote(id: string): Promise<NotePage[]>;
   saveInk(id: string, pageNumber: number, strokes: Stroke[]): Promise<void>;
   imageUrl(path: string): Promise<string>;

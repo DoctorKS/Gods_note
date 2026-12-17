@@ -16,7 +16,7 @@ const colors = [
 ];
 
 type DocumentNavigation = { onPrevious?: () => void; onNext?: () => void };
-type EditorProps = DocumentNavigation & { note: Note; repository: NoteRepository; onBack: () => void; onRename: () => void };
+type EditorProps = DocumentNavigation & { note: Note; initialPage?: number; repository: NoteRepository; onBack: () => void; onRename: () => void };
 type Preferences = { tool: Stroke["tool"]; color: string; pencilOnly: boolean };
 type DocumentEditorProps = EditorProps & { preferences: Preferences; onPreferences: (preferences: Preferences) => void };
 
@@ -41,7 +41,7 @@ export function NoteEditor(props: EditorProps) {
   return <DocumentEditor key={props.note.id} {...props} preferences={preferences} onPreferences={setPreferences} />;
 }
 
-function DocumentEditor({ note, repository, onBack, onRename, onPrevious, onNext, preferences, onPreferences }: DocumentEditorProps) {
+function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, onPrevious, onNext, preferences, onPreferences }: DocumentEditorProps) {
   const [pages, setPages] = useState<NotePage[]>();
   const [pageIndex, setPageIndex] = useState(0);
   const [error, setError] = useState("");
@@ -49,12 +49,16 @@ function DocumentEditor({ note, repository, onBack, onRename, onPrevious, onNext
   useEffect(() => {
     let active = true;
     repository.openNote(note.id).then((data) => {
-      if (active) setPages(data);
+      if (!active) return;
+      const index = data.findIndex((page) => page.number === initialPage);
+      if (index < 0) throw new Error("This page could not be found. Return to the library and reopen the document.");
+      setPageIndex(index);
+      setPages(data);
     }).catch((cause) => {
       if (active) setError(cause instanceof Error ? cause.message : "Could not open this note.");
     });
     return () => { active = false; };
-  }, [load, note.id, repository]);
+  }, [load, note.id, initialPage, repository]);
 
   const page = pages?.[pageIndex];
   if (page && pages) return <WritingSurface key={page.number} note={note} page={page} pageCount={pages.length} pageIndex={pageIndex}

@@ -88,6 +88,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
   const [collection, setCollection] = useState(currentYearKey);
   const [modal, setModal] = useState<"collection" | "blank" | "upload" | "batch" | "wound" | "backup" | "trash">();
   const [openNote, setOpenNote] = useState<Note>();
+  const [initialPage, setInitialPage] = useState(1);
   const [tableToTrash, setTableToTrash] = useState<Collection>();
   const [documentAction, setDocumentAction] = useState<{ kind: "menu" | "rename" | "delete"; note: Note }>();
   const [scrollPosition, setScrollPosition] = useState(0);
@@ -127,8 +128,9 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     return groups;
   }, [activeLibrary, query, sort, ascending]);
 
-  function showNote(note: Note) {
+  function showNote(note: Note, pageNumber = 1) {
     if (!openNote) setScrollPosition(window.scrollY);
+    setInitialPage(pageNumber);
     setOpenNote(note);
     window.scrollTo(0, 0);
   }
@@ -177,7 +179,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     const previous = documents[index - 1];
     const next = index < 0 ? undefined : documents[index + 1];
     return <>
-      <NoteEditor note={openNote} repository={repository} onBack={returnToLibrary} onRename={() => setDocumentAction({ kind: "rename", note: openNote })}
+      <NoteEditor note={openNote} initialPage={initialPage} repository={repository} onBack={returnToLibrary} onRename={() => setDocumentAction({ kind: "rename", note: openNote })}
         onPrevious={previous ? () => showNote(previous) : undefined} onNext={next ? () => showNote(next) : undefined} />
       {renameDialog}
     </>;
@@ -286,7 +288,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
         setNotice(`${count} ${count === 1 ? "document" : "documents"} saved.`);
       }} />}
     {modal === "wound" && activeLibrary && <WoundUpload library={activeLibrary} repository={repository} destination={destination?.id}
-      onClose={() => setModal(undefined)} onDone={(note) => { setModal(undefined); showNote(note); }} />}
+      onClose={() => setModal(undefined)} onDone={(note, pageNumber) => { setModal(undefined); showNote(note, pageNumber); }} />}
     {modal === "backup" && activeLibrary && <BackupDialog library={activeLibrary} repository={repository} onClose={() => setModal(undefined)} />}
     {modal === "trash" && library && <TrashDialog tables={trash} notes={library.notes} onClose={() => setModal(undefined)}
       onRestore={(table) => setTableTrashed(table, false)} />}
