@@ -89,14 +89,27 @@ svg { flex-shrink: 0; }
 .case-summary > span { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 100px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: white; color: var(--muted); font-size: .85rem; }
 .case-summary strong { color: var(--ink); font-size: 1.05rem; }
 .case-summary .case-total { background: var(--blue-pale); color: var(--blue-deep); }
-.case-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.case-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; }
 .inspection-date-field, .case-type-field { display: grid; gap: 6px; min-width: 0; }
+.inspection-date-field { grid-template-columns: minmax(0, 1fr); }
 .inspection-date-input { position: relative; }
 .inspection-date-input > input { width: 100%; padding-right: 44px; }
-.inspection-calendar { position: absolute; top: 0; right: 0; bottom: 0; width: 42px; display: grid; place-items: center; color: var(--muted); }
-.inspection-calendar:focus-within { outline: 2px solid var(--blue); border-radius: 8px; }
-.inspection-calendar input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
-.inspection-calendar input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+.inspection-calendar { position: absolute; top: 0; right: 0; bottom: 0; width: 42px; display: grid; place-items: center; color: var(--muted); border: 0; border-radius: 8px; background: transparent; }
+.inspection-date-field > small { font-size: .73rem; line-height: 1.4; }
+.inspection-calendar-panel { width: min(310px, calc(100vw - 70px)); padding: 9px; border: 1px solid var(--border); border-radius: 10px; background: white; box-shadow: 0 4px 18px #2032521f; }
+.inspection-calendar-heading { display: flex; align-items: center; gap: 4px; }
+.inspection-calendar-heading .icon-button { width: 30px; min-height: 36px; flex-shrink: 0; }
+.case-fields .inspection-calendar-heading select { width: auto; min-height: 36px; min-width: 0; padding: 4px; font-size: .8rem; }
+.inspection-calendar-heading select:first-of-type { flex: 1; }
+.inspection-calendar-panel table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 7px; }
+.inspection-calendar-panel th { font-size: .75rem; color: var(--muted); height: 25px; font-weight: 600; }
+.inspection-calendar-panel td { padding: 1px; text-align: center; }
+.inspection-calendar-panel td button { width: 100%; min-height: 36px; padding: 0; border: 0; border-radius: 7px; background: white; font-size: .85rem; }
+.inspection-calendar-panel td button:hover { background: var(--blue-pale); }
+.inspection-calendar-panel td button[aria-current="date"] { box-shadow: inset 0 0 0 1px var(--blue); }
+.inspection-calendar-panel td button[aria-pressed="true"] { color: white; background: var(--blue); }
+.inspection-calendar-actions { display: flex; justify-content: space-between; gap: 8px; padding-top: 6px; }
+.inspection-calendar-actions button { min-height: 32px; padding: 4px 8px; border: 0; border-radius: 7px; background: var(--blue-pale); color: var(--blue-deep); font-size: .8rem; }
 .case-type-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .case-type-row select { flex: 1; width: 0; }
 .case-fields .case-oscc, .case-filters .case-oscc { display: flex; align-items: center; gap: 6px; white-space: nowrap; }

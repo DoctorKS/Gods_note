@@ -32,18 +32,20 @@ export function isCaseDate(value: string) {
 
 export function inspectionDateText(value: string | null) {
   if (!value || !isCaseDate(value)) return value ?? "";
-  return `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
+  return `${value.slice(8, 10)}/${value.slice(5, 7)}/${String(Number(value.slice(0, 4)) + 543).padStart(4, "0")}`;
 }
 
 export function parseInspectionDate(value: string) {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
   if (!match) return null;
-  const date = `${match[3]}-${match[2]}-${match[1]}`;
+  const year = Number(match[3]) - 543;
+  if (year < 1) return null;
+  const date = `${String(year).padStart(4, "0")}-${match[2]}-${match[1]}`;
   return isCaseDate(date) ? date : null;
 }
 
 export function validateCaseDetails(details: Partial<CaseDetails>) {
-  if (details.caseDate != null && !isCaseDate(details.caseDate)) throw new Error("กรอกวันที่ตรวจในรูปแบบ dd/mm/yyyy ให้ถูกต้อง");
+  if (details.caseDate != null && !isCaseDate(details.caseDate)) throw new Error("กรอกวันที่ตรวจเป็นวัน/เดือน/ปี พ.ศ. ให้ถูกต้อง");
   if (details.caseType != null && !CASE_TYPES.includes(details.caseType)) throw new Error("Choose a valid case type.");
   if (details.isOscc !== undefined && typeof details.isOscc !== "boolean") throw new Error("Choose a valid OSCC setting.");
 }
