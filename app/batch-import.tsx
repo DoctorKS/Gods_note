@@ -2,12 +2,13 @@
 
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Check, CircleAlert, Crop, ImagePlus, Images, LoaderCircle, ScanLine, X } from "lucide-react";
-import { MAX_BATCH_IMAGES, noteNameKey, type Collection, type Note, type NoteRepository, type WoundPhoto } from "../lib/models";
+import { bangkokDate, isCaseDate, MAX_BATCH_IMAGES, noteNameKey, type CaseDetails, type Collection, type Note, type NoteRepository, type WoundPhoto } from "../lib/models";
 import { FULL_IMAGE, prepareImage, scanImage, type Corners, type Point, type PreparedImage, type Scan } from "../lib/scanner";
 import { Dialog, MediaImage } from "./ui";
 import { WoundPicker } from "./wound-upload";
+import { CaseFields } from "./case-fields";
 
-type BatchItem = {
+type BatchItem = CaseDetails & {
   id: string;
   title: string;
   file: File;
@@ -47,7 +48,8 @@ export function BatchImport({ collections, notes, destination, repository, onClo
     if (key) names.set(key, (names.get(key) ?? 0) + 1);
   }
   const duplicates = new Set(unsaved.filter(({ title }) => (names.get(noteNameKey(title)) ?? 0) > 1).map(({ id }) => id));
-  const canSave = unsaved.length > 0 && Boolean(collectionId) && duplicates.size === 0 && unsaved.every(({ title, result }) => title.trim() && result);
+  const canSave = unsaved.length > 0 && Boolean(collectionId) && duplicates.size === 0
+    && unsaved.every(({ title, result, caseDate, caseType }) => title.trim() && result && caseDate && isCaseDate(caseDate) && caseType);
 
   function patchItem(id: string, changes: Partial<BatchItem>) {
     setItems((list) => list.map((item) => item.id === id ? { ...item, ...changes } : item));
@@ -61,9 +63,10 @@ export function BatchImport({ collections, notes, destination, repository, onClo
     }
 
     setMessage("");
-    const batch = files.map((file) => ({
+    const batch: BatchItem[] = files.map((file) => ({
       file, id: crypto.randomUUID(),
       title: file.name.replace(/\.[^.]+$/, "").trim().slice(0, 160) || "Untitled document",
+      caseDate: bangkokDate(), caseType: null,
     }));
     setItems((list) => [...list, ...batch]);
     setCurrentId(batch[0].id);
@@ -103,7 +106,7 @@ export function BatchImport({ collections, notes, destination, repository, onClo
       if (!item.result) continue;
       setBusy(`Saving ${index + 1} of ${unsaved.length}…`);
       try {
-        const note = await repository.createNote({ id: item.id, collectionId, title: item.title.trim(), wounds: item.wounds, ...item.result });
+        const note = await repository.createNote({ id: item.id, collectionId, title: item.title.trim(), caseDate: item.caseDate, caseType: item.caseType, wounds: item.wounds, ...item.result });
         patchItem(item.id, { saved: true, error: undefined });
         onSaved(note);
         count++;
@@ -176,6 +179,7 @@ export function BatchImport({ collections, notes, destination, repository, onClo
               setMessage("");
             }}><X size={19} /></button>}
           </div>
+          <CaseFields details={current} onChange={(details) => patchItem(current.id, details)} disabled={Boolean(busy) || attempted} required />
           {current.prepared && <WoundPicker photos={current.wounds ?? []} maxPhotos={MAX_BATCH_IMAGES - imageCount + (current.wounds?.length ?? 0)}
             repository={repository} disabled={Boolean(busy) || attempted}
             onChange={(wounds) => { patchItem(current.id, { wounds }); setMessage(""); }}

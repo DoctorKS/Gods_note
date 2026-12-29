@@ -1,10 +1,83 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
-import { MAX_BATCH_IMAGES, type Library, type Note, type NoteRepository, type WoundPhoto } from "../lib/models";
+import { buddhistYear, MAX_BATCH_IMAGES, yearTitle, type Library, type Note, type NoteRepository, type WoundPhoto } from "../lib/models";
 import { prepareWoundPhoto } from "../lib/scanner";
 import { Dialog, MediaImage } from "./ui";
+
+const titleOrder = new Intl.Collator("th", { numeric: true, sensitivity: "base" });
+
+function DocumentAutocomplete({ documents, value, disabled, onChange }: {
+  documents: Note[];
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const activeOption = useRef<HTMLButtonElement>(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const matches = documents.filter((note) => value || note.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const active = matches[Math.min(activeIndex, matches.length - 1)];
+  const canComplete = (note?: Note) => note && note.title.length > query.length && note.title.toLocaleLowerCase().startsWith(query.toLocaleLowerCase());
+  const suggestion = !value && query && (canComplete(active) ? active : documents.find(canComplete));
+  const hint = open && suggestion ? suggestion : undefined;
+
+  useEffect(() => { if (open) activeOption.current?.scrollIntoView({ block: "nearest" }); }, [open, active?.id]);
+
+  function choose(note: Note) {
+    setQuery(note.title);
+    onChange(note.id);
+    setOpen(false);
+    setActiveIndex(0);
+  }
+
+  return <div className="document-autocomplete" onBlur={(event) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    const exact = documents.find((note) => note.title.toLocaleLowerCase() === query.toLocaleLowerCase());
+    if (exact) choose(exact);
+    setOpen(false);
+  }}>
+    <label htmlFor={id}>Document</label>
+    <div className="document-input">
+      {hint && <div className="document-completion" aria-hidden="true"><span style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="document-typed">{query}</span>{hint.title.slice(query.length)}</span></div>}
+      <input ref={input} id={id} role="combobox" autoComplete="off" spellCheck={false} value={query} disabled={disabled || !documents.length}
+        placeholder={documents.length ? "พิมพ์หรือเลือกชื่อเอกสาร" : "ไม่มีเอกสารในตารางนี้"}
+        aria-autocomplete="both" aria-expanded={open} aria-controls={`${id}-list`} aria-describedby={`${id}-help`}
+        aria-activedescendant={open && active ? `${id}-${active.id}` : undefined}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+        onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)}
+        onChange={(event) => { setQuery(event.target.value); onChange(""); setActiveIndex(0); setOpen(true); }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+            setActiveIndex((index) => !open ? 0 : Math.max(0, Math.min(matches.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
+          } else if (event.key === "Enter" && open && active) {
+            event.preventDefault(); choose(active);
+          } else if (hint && (event.key === "Tab" || (event.key === "ArrowRight" && event.currentTarget.selectionStart === query.length && event.currentTarget.selectionEnd === query.length))) {
+            if (event.key === "ArrowRight") event.preventDefault();
+            choose(hint);
+          } else if (event.key === "Escape" && open) {
+            event.preventDefault(); event.stopPropagation(); setOpen(false);
+          }
+        }} />
+    </div>
+    {open && <div id={`${id}-list`} className="document-options" role="listbox" aria-label="เอกสารในตารางที่เลือก">
+      {matches.map((note) => <button key={note.id} id={`${id}-${note.id}`} type="button" role="option" tabIndex={-1}
+        aria-selected={note.id === active?.id} ref={note.id === active?.id ? activeOption : undefined}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => { input.current?.focus(); choose(note); }}>{note.title}</button>)}
+      {!matches.length && <p role="status">ไม่พบเอกสารชื่อนี้ในตารางที่เลือก</p>}
+    </div>}
+    <small id={`${id}-help`} className="muted">เลือกจากรายชื่อ หรือกด → / Tab เพื่อเติมชื่อสีเทา</small>
+  </div>;
+}
 
 export function WoundPicker({ photos, maxPhotos, repository, disabled, onChange, onBusyChange }: {
   photos: WoundPhoto[];
@@ -68,13 +141,18 @@ export function WoundUpload({ library, repository, destination, onClose, onDone 
   onClose: () => void;
   onDone: (note: Note, pageNumber: number) => void;
 }) {
-  const [noteId, setNoteId] = useState(() => (library.notes.find((note) => note.collectionId === destination) ?? library.notes[0])?.id ?? "");
+  const [collectionId, setCollectionId] = useState(() => library.collections.find((group) => group.id === destination)?.id
+    ?? library.collections.find((group) => group.year === buddhistYear() || group.title === String(buddhistYear()))?.id
+    ?? library.collections[0]?.id ?? "");
+  const [noteId, setNoteId] = useState("");
   const [photos, setPhotos] = useState<WoundPhoto[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState("");
-  const selected = library.notes.find(({ id }) => id === noteId);
+  const collections = [...library.collections].sort((first, second) => titleOrder.compare(first.title, second.title));
+  const documents = library.notes.filter((note) => note.collectionId === collectionId).sort((first, second) => titleOrder.compare(first.title, second.title));
+  const selected = documents.find(({ id }) => id === noteId);
 
   async function save() {
     if (!selected || !photos.length || preparing || saving) return;
@@ -93,14 +171,12 @@ export function WoundUpload({ library, repository, destination, onClose, onDone 
 
   return <Dialog title="Upload wound photos" description="Add photos in order after the last page of a document." onClose={onClose} busy={preparing || saving}>
     <div className="form-stack">
-      <label>Document<select aria-label="Document" value={noteId} disabled={preparing || attempted} onChange={(event) => setNoteId(event.target.value)}>
-        {library.collections.map((group) => {
-          const documents = library.notes.filter((note) => note.collectionId === group.id);
-          return documents.length > 0 && <optgroup key={group.id} label={group.title}>
-            {documents.map((note) => <option key={note.id} value={note.id}>{note.title}</option>)}
-          </optgroup>;
-        })}
-      </select></label>
+      <div className="wound-destination">
+        <label>พ.ศ.<select aria-label="พ.ศ." value={collectionId} disabled={preparing || attempted} onChange={(event) => { setCollectionId(event.target.value); setNoteId(""); }}>
+          {collections.map((group) => <option key={group.id} value={group.id}>{group.year ? yearTitle(group.year) : group.title}</option>)}
+        </select></label>
+        <DocumentAutocomplete key={collectionId} documents={documents} value={noteId} disabled={preparing || attempted} onChange={setNoteId} />
+      </div>
       <WoundPicker photos={photos} maxPhotos={MAX_BATCH_IMAGES} repository={repository} disabled={preparing || attempted}
         onChange={setPhotos} onBusyChange={setPreparing} />
       {preparing && <p className="muted" role="status">Preparing wound photos…</p>}

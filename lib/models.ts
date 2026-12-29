@@ -10,6 +10,27 @@ const bangkokYear = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Bangkok",
 export const buddhistYear = (date = new Date()) => Number(bangkokYear.format(date)) + 543;
 export const yearTitle = (year: number) => `พ.ศ. ${year}`;
 
+export const CASE_TYPES = ["OPD", "IPD", "Rape", "OSCC"] as const;
+export type CaseType = typeof CASE_TYPES[number];
+export type CaseDetails = { caseDate: string | null; caseType: CaseType | null };
+
+const bangkokDateFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" });
+export function bangkokDate(date = new Date()) {
+  const parts = bangkokDateFormat.formatToParts(date);
+  return ["year", "month", "day"].map((type) => parts.find((part) => part.type === type)!.value).join("-");
+}
+
+export function isCaseDate(value: string) {
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function validateCaseDetails(details: Partial<CaseDetails>) {
+  if (details.caseDate != null && !isCaseDate(details.caseDate)) throw new Error("Choose a valid case date.");
+  if (details.caseType != null && !CASE_TYPES.includes(details.caseType)) throw new Error("Choose a valid case type.");
+}
+
 export type Collection = { id: string; title: string; year?: number; trashedAt?: string };
 
 export const YEAR_TABLE_IN_TRASH = "This year's table is in Trash. Restore it to use it again.";
@@ -21,6 +42,8 @@ export type Note = {
   createdAt: string;
   cover: string | Blob | null;
   woundCount?: number;
+  caseDate?: string | null;
+  caseType?: CaseType | null;
   sample?: number;
 };
 
@@ -52,7 +75,7 @@ export type NotePage = {
 
 export type WoundPhoto = { id: string; name: string; image: Blob };
 
-export type NewNote = Pick<Note, "id" | "collectionId" | "title"> & {
+export type NewNote = Pick<Note, "id" | "collectionId" | "title"> & Partial<CaseDetails> & {
   image?: Blob;
   thumbnail?: Blob;
   ratio?: number;
@@ -67,6 +90,7 @@ export interface NoteRepository {
   setCollectionTrashed(id: string, trashed: boolean): Promise<Collection>;
   createNote(note: NewNote): Promise<Note>;
   renameNote(id: string, title: string): Promise<void>;
+  updateCaseDetails(id: string, details: CaseDetails): Promise<Note>;
   deleteNote(id: string): Promise<void>;
   appendWoundPhotos(id: string, photos: WoundPhoto[]): Promise<number>;
   openNote(id: string): Promise<NotePage[]>;

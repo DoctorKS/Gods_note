@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { get, update } from "idb-keyval";
 import {
   A4_HEIGHT, A4_WIDTH, assertNoteNameAvailable, DEFAULT_PAGE_RATIO, DuplicateNoteNameError,
-  MAX_BATCH_IMAGES, MAX_UPLOAD_BYTES, MAX_WOUND_BYTES, YEAR_TABLE_IN_TRASH,
+  MAX_BATCH_IMAGES, MAX_UPLOAD_BYTES, MAX_WOUND_BYTES, YEAR_TABLE_IN_TRASH, validateCaseDetails,
   type Collection, type Library, type Note, type NotePage, type NoteRepository, type WoundPhoto,
 } from "./models";
 
@@ -11,12 +11,12 @@ const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 export const supabase = projectUrl && publishableKey ? createClient(projectUrl, publishableKey) : null;
 
-type NoteRow = { id: string; collection_id: string; title: string; created_at: string; cover_path: string | null; deleted_at: string | null; note_pages?: { count: number }[] };
+type NoteRow = { id: string; collection_id: string; title: string; created_at: string; cover_path: string | null; deleted_at: string | null; case_date: string | null; case_type: Note["caseType"]; note_pages?: { count: number }[] };
 type CollectionRow = { id: string; title: string; buddhist_year: number | null; trashed_at: string | null };
 type PageRow = { page_number: number; kind: NotePage["kind"]; image_path: string | null; page_ratio: number; strokes: NotePage["strokes"] };
 type ApiError = { message: string; code?: string };
 const collectionColumns = "id,title,buddhist_year,trashed_at";
-const noteColumns = "id,collection_id,title,created_at,cover_path,deleted_at,note_pages(count)";
+const noteColumns = "id,collection_id,title,created_at,cover_path,deleted_at,case_date,case_type,note_pages(count)";
 
 function fromCollectionRow({ id, title, buddhist_year, trashed_at }: CollectionRow): Collection {
   return { id, title, year: buddhist_year ?? undefined, trashedAt: trashed_at ?? undefined };
@@ -30,7 +30,7 @@ function validateWoundPhotos(photos: WoundPhoto[]) {
 }
 
 function fromNoteRow(row: NoteRow): Note {
-  return { id: row.id, collectionId: row.collection_id, title: row.title, createdAt: row.created_at, cover: row.cover_path, woundCount: row.note_pages?.[0]?.count ?? 0 };
+  return { id: row.id, collectionId: row.collection_id, title: row.title, createdAt: row.created_at, cover: row.cover_path, woundCount: row.note_pages?.[0]?.count ?? 0, caseDate: row.case_date ?? null, caseType: row.case_type ?? null };
 }
 
 function unwrap<T>({ data, error }: { data: T | null; error: ApiError | null }): T {
@@ -111,6 +111,7 @@ export function cloudRepository(owner: string): NoteRepository {
         .update({ trashed_at: trashed ? new Date().toISOString() : null }).eq("id", id).select(collectionColumns).single()));
     },
     async createNote(note) {
+      validateCaseDetails(note);
       if ([note.image, note.thumbnail].some((image) => image && image.size > MAX_UPLOAD_BYTES)) {
         throw new Error("Each uploaded image must be 400 KB or smaller.");
       }
@@ -130,8 +131,11 @@ export function cloudRepository(owner: string): NoteRepository {
           p_cover_path: coverPath,
           p_image_path: imagePath,
           p_page_ratio: note.ratio ?? DEFAULT_PAGE_RATIO,
+          p_wounds: woundPaths,
+          p_case_date: note.caseDate ?? null,
+          p_case_type: note.caseType ?? null,
         };
-        const request = woundPaths.length ? client.rpc("create_note_with_wounds", { ...fields, p_wounds: woundPaths }) : client.rpc("create_note", fields);
+        const request = client.rpc("create_case_note", fields);
         unwrap<NoteRow>(await request.single());
         const row = unwrap<NoteRow>(await client.from("notes").select(noteColumns)
           .eq("id", note.id).eq("note_pages.kind", "wound").single());
@@ -146,6 +150,12 @@ export function cloudRepository(owner: string): NoteRepository {
     },
     async renameNote(id, title) {
       unwrap(await client.from("notes").update({ title }).eq("id", id).is("deleted_at", null).select("id").single());
+    },
+    async updateCaseDetails(id, details) {
+      validateCaseDetails(details);
+      return fromNoteRow(unwrap<NoteRow>(await client.from("notes")
+        .update({ case_date: details.caseDate, case_type: details.caseType }).eq("id", id).is("deleted_at", null)
+        .select(noteColumns).eq("note_pages.kind", "wound").single()));
     },
     async deleteNote(id) {
       const marked = unwrap<Pick<NoteRow, "id">[]>(await client.from("notes")
@@ -253,9 +263,10 @@ export const demoRepository: NoteRepository = {
     return table;
   },
   async createNote(input) {
+    validateCaseDetails(input);
     const wounds = input.wounds ?? [];
     if (wounds.length) validateWoundPhotos(wounds);
-    const note: Note = { id: input.id, collectionId: input.collectionId, title: input.title, cover: input.thumbnail ?? null, createdAt: new Date().toISOString() };
+    const note: Note = { id: input.id, collectionId: input.collectionId, title: input.title, cover: input.thumbnail ?? null, createdAt: new Date().toISOString(), caseDate: input.caseDate ?? null, caseType: input.caseType ?? null };
     await update<DemoLibrary>(demoKey, (stored) => {
       const library = stored ?? createDemoLibrary();
       assertNoteNameAvailable(library.notes, note.title, note.id);
@@ -282,6 +293,20 @@ export const demoRepository: NoteRepository = {
       note.title = title;
       return library;
     });
+  },
+  async updateCaseDetails(id, details) {
+    validateCaseDetails(details);
+    let updated: Note | undefined;
+    await update<DemoLibrary>(demoKey, (stored) => {
+      const library = stored ?? createDemoLibrary();
+      const note = library.notes.find((entry) => entry.id === id);
+      if (!note) throw new Error("This note could not be found.");
+      Object.assign(note, details);
+      updated = { ...note, woundCount: demoPages(library, id).filter((page) => page.kind === "wound").length };
+      return library;
+    });
+    if (!updated) throw new Error("This note could not be found.");
+    return updated;
   },
   async deleteNote(id) {
     await update<DemoLibrary>(demoKey, (stored) => {

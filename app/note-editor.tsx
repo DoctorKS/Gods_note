@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Eraser, Highlighter, LoaderCircle, Minus, Pencil, PenLine, Plus, Save, Undo2 } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Eraser, Highlighter, LoaderCircle, Minus, Pencil, PenLine, Plus, Save, Undo2 } from "lucide-react";
 import type { InkPoint, Note, NotePage, NoteRepository, Stroke } from "../lib/models";
 import { drawStroke } from "../lib/ink";
 import { MediaImage, PreviewSheet } from "./ui";
@@ -16,7 +16,7 @@ const colors = [
 ];
 
 type DocumentNavigation = { onPrevious?: () => void; onNext?: () => void };
-type EditorProps = DocumentNavigation & { note: Note; initialPage?: number; repository: NoteRepository; onBack: () => void; onRename: () => void };
+type EditorProps = DocumentNavigation & { note: Note; initialPage?: number; repository: NoteRepository; onBack: () => void; onRename: () => void; onEditCase: () => void };
 type Preferences = { tool: Stroke["tool"]; color: string; pencilOnly: boolean };
 type DocumentEditorProps = EditorProps & { preferences: Preferences; onPreferences: (preferences: Preferences) => void };
 
@@ -41,7 +41,7 @@ export function NoteEditor(props: EditorProps) {
   return <DocumentEditor key={props.note.id} {...props} preferences={preferences} onPreferences={setPreferences} />;
 }
 
-function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, onPrevious, onNext, preferences, onPreferences }: DocumentEditorProps) {
+function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, onEditCase, onPrevious, onNext, preferences, onPreferences }: DocumentEditorProps) {
   const [pages, setPages] = useState<NotePage[]>();
   const [pageIndex, setPageIndex] = useState(0);
   const [error, setError] = useState("");
@@ -62,7 +62,7 @@ function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, o
 
   const page = pages?.[pageIndex];
   if (page && pages) return <WritingSurface key={page.number} note={note} page={page} pageCount={pages.length} pageIndex={pageIndex}
-    repository={repository} onBack={onBack} onRename={onRename} onPrevious={onPrevious} onNext={onNext} preferences={preferences} onPreferences={onPreferences}
+    repository={repository} onBack={onBack} onRename={onRename} onEditCase={onEditCase} onPrevious={onPrevious} onNext={onNext} preferences={preferences} onPreferences={onPreferences}
     onNavigate={(index, strokes) => {
       setPages((current) => current?.map((item) => item.number === page.number ? { ...item, strokes } : item));
       setPageIndex(index);
@@ -72,12 +72,13 @@ function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, o
     <header className="editor-header">
       <button className="button text-button editor-back" aria-label="Library" onClick={onBack}><ArrowLeft size={19} /> <span>Library</span></button>
       <EditorTitle title={note.title} onRename={onRename} onPrevious={onPrevious} onNext={onNext} />
+      <button className="icon-button" type="button" aria-label="วันที่และประเภทเคส" title="วันที่และประเภทเคส" onClick={onEditCase}><CalendarDays size={18} /></button>
     </header>
     <div className="empty-state editor-state">{error ? <><p role="alert">{error}</p><button className="button secondary" onClick={() => { setError(""); setLoad((value) => value + 1); }}>Try again</button></> : <p role="status">Opening note…</p>}</div>
   </main>;
 }
 
-function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, onRename, onPrevious, onNext, preferences, onPreferences, onNavigate }: DocumentEditorProps & {
+function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, onRename, onEditCase, onPrevious, onNext, preferences, onPreferences, onNavigate }: DocumentEditorProps & {
   page: NotePage;
   pageCount: number;
   pageIndex: number;
@@ -247,6 +248,9 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
           aria-label={name} aria-pressed={value === color} style={{ background: value }} onClick={() => onPreferences({ ...preferences, color: value })} />)}
       </div>
       <label className="pencil-setting"><input type="checkbox" checked={pencilOnly} onChange={(event) => onPreferences({ ...preferences, pencilOnly: event.target.checked })} /> Pencil only</label>
+      <button className="button secondary" type="button" aria-label="วันที่และประเภทเคส" title="วันที่และประเภทเคส" disabled={leaving} onClick={onEditCase}>
+        <CalendarDays size={16} />{note.caseType ?? "ข้อมูลเคส"}
+      </button>
     </div>
     <div className="view-controls">
       {pageCount > 1 && <nav className="page-nav" aria-label="Document pages">

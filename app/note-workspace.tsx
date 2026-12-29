@@ -5,8 +5,9 @@ import dynamic from "next/dynamic";
 import type { Session } from "@supabase/supabase-js";
 import { ArrowDown, ArrowUp, BookOpen, ChevronDown, Cloud, Download, Ellipsis, FilePlus2, Folder, FolderOpen, Grid2X2, Images, LogOut, Pencil, Plus, RotateCcw, ScanLine, Search, Trash2, X } from "lucide-react";
 import { cloudRepository, demoRepository, supabase } from "../lib/repository";
-import { assertNoteNameAvailable, buddhistYear, LAST_BUDDHIST_YEAR, yearTitle, type Collection, type Library, type Note, type NoteRepository } from "../lib/models";
+import { assertNoteNameAvailable, bangkokDate, buddhistYear, CASE_TYPES, LAST_BUDDHIST_YEAR, validateCaseDetails, yearTitle, type CaseDetails, type CaseType, type Collection, type Library, type Note, type NoteRepository } from "../lib/models";
 import { Dialog, MediaImage, PreviewSheet } from "./ui";
+import { CaseFields } from "./case-fields";
 
 const BatchImport = dynamic(() => import("./batch-import").then((module) => module.BatchImport));
 const NoteEditor = dynamic(() => import("./note-editor").then((module) => module.NoteEditor));
@@ -81,6 +82,8 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
   const [library, setLibrary] = useState<Library>();
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [month, setMonth] = useState(() => bangkokDate().slice(0, 7));
+  const [caseType, setCaseType] = useState<CaseType | "" | "unclassified">("");
   const [sort, setSort] = useState<"name" | "date">("date");
   const [ascending, setAscending] = useState(false);
   const [currentYear] = useState(() => buddhistYear());
@@ -90,7 +93,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
   const [openNote, setOpenNote] = useState<Note>();
   const [initialPage, setInitialPage] = useState(1);
   const [tableToTrash, setTableToTrash] = useState<Collection>();
-  const [documentAction, setDocumentAction] = useState<{ kind: "menu" | "rename" | "delete"; note: Note }>();
+  const [documentAction, setDocumentAction] = useState<{ kind: "menu" | "rename" | "case" | "delete"; note: Note }>();
   const [scrollPosition, setScrollPosition] = useState(0);
   const [notice, setNotice] = useState("");
 
@@ -112,11 +115,23 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     return { collections, notes: library.notes.filter((note) => activeIds.has(note.collectionId)) };
   }, [library]);
 
+  const monthNotes = useMemo(() => {
+    const table = activeLibrary?.collections.find((group) => tableKey(group) === collection);
+    return (activeLibrary?.notes ?? []).filter((note) => (!collection || note.collectionId === table?.id)
+      && (!month || note.caseDate?.slice(0, 7) === month));
+  }, [activeLibrary, collection, month]);
+  const caseCounts = useMemo(() => {
+    const counts = { OPD: 0, IPD: 0, Rape: 0, OSCC: 0, unclassified: 0 };
+    for (const note of monthNotes) counts[note.caseType ?? "unclassified"]++;
+    return counts;
+  }, [monthNotes]);
+
   const visible = useMemo(() => {
     const groups = new Map<string, Note[]>();
     const text = query.trim().toLocaleLowerCase();
-    for (const note of activeLibrary?.notes ?? []) {
+    for (const note of monthNotes) {
       if (text && !note.title.toLocaleLowerCase().includes(text)) continue;
+      if (caseType && (note.caseType ?? "unclassified") !== caseType) continue;
       const notes = groups.get(note.collectionId) ?? [];
       notes.push(note);
       groups.set(note.collectionId, notes);
@@ -126,7 +141,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
       return (ascending ? order : -order) || first.id.localeCompare(second.id);
     });
     return groups;
-  }, [activeLibrary, query, sort, ascending]);
+  }, [monthNotes, caseType, query, sort, ascending]);
 
   function showNote(note: Note, pageNumber = 1) {
     if (!openNote) setScrollPosition(window.scrollY);
@@ -145,7 +160,8 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
   const currentYearTable = collections.find(({ year }) => year === currentYear);
   const activeTable = collections.find((group) => tableKey(group) === collection);
   const destination = collection ? activeTable : currentYearTable ?? collections[0];
-  const shownGroups = collections.filter((group) => (!collection || tableKey(group) === collection) && (!query.trim() || visible.has(group.id)));
+  const hasFilters = Boolean(month || caseType || query.trim());
+  const shownGroups = collections.filter((group) => (!collection || tableKey(group) === collection) && (!hasFilters || visible.has(group.id)));
   const visibleCount = shownGroups.reduce((count, group) => count + (visible.get(group.id)?.length ?? 0), 0);
 
   async function setTableTrashed(table: Collection, trashed: boolean) {
@@ -171,6 +187,12 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     setOpenNote((current) => current?.id === id ? { ...current, title } : current);
     setDocumentAction(undefined);
   }} />;
+  const caseDialog = documentAction?.kind === "case" && <CaseDetailsDialog note={documentAction.note} onClose={() => setDocumentAction(undefined)} onSubmit={async (details) => {
+    const updated = await repository.updateCaseDetails(documentAction.note.id, details);
+    addNote(updated);
+    setOpenNote((current) => current?.id === updated.id ? updated : current);
+    setDocumentAction(undefined);
+  }} />;
 
   if (openNote) {
     const documents = activeLibrary?.notes.filter(({ collectionId }) => collectionId === openNote.collectionId)
@@ -180,8 +202,10 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     const next = index < 0 ? undefined : documents[index + 1];
     return <>
       <NoteEditor note={openNote} initialPage={initialPage} repository={repository} onBack={returnToLibrary} onRename={() => setDocumentAction({ kind: "rename", note: openNote })}
+        onEditCase={() => setDocumentAction({ kind: "case", note: openNote })}
         onPrevious={previous ? () => showNote(previous) : undefined} onNext={next ? () => showNote(next) : undefined} />
       {renameDialog}
+      {caseDialog}
     </>;
   }
 
@@ -220,6 +244,20 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
         {notice && <p className="notice" role="status">{notice}<button className="icon-button" onClick={() => setNotice("")} aria-label="Dismiss message"><X size={16} /></button></p>}
         {error ? <div className="empty-state" role="alert"><p>{error}</p><button className="button secondary" onClick={loadLibrary}>Try again</button></div> :
           !library ? <p className="loading-library" role="status">Loading your notes…</p> : <>
+            <div className="case-filters">
+              <label>เดือนที่เกิดเคส<input type="month" aria-label="เดือนที่เกิดเคส" value={month} onChange={(event) => setMonth(event.target.value)} /></label>
+              <button type="button" className="button secondary" aria-pressed={!month} onClick={() => setMonth("")}>ทุกเดือน</button>
+              <label>ประเภทเคส<select aria-label="กรองประเภทเคส" value={caseType} onChange={(event) => setCaseType(event.target.value as typeof caseType)}>
+                <option value="">ทุกประเภท</option>
+                {CASE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                <option value="unclassified">ยังไม่ระบุ</option>
+              </select></label>
+            </div>
+            <div className="case-summary" role="group" aria-label="จำนวนเคสตามเดือนและตารางที่เลือก" aria-live="polite">
+              {CASE_TYPES.map((type) => <span key={type}>{type}<strong>{caseCounts[type]}</strong></span>)}
+              {caseCounts.unclassified > 0 && <span>ยังไม่ระบุ<strong>{caseCounts.unclassified}</strong></span>}
+              <span className="case-total">รวม<strong>{monthNotes.length}</strong></span>
+            </div>
             <div className="library-controls">
               <label className="search-box"><Search size={18} /><input type="search" placeholder="Search file name" aria-label="Search file name" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
               <div className="sort-controls">
@@ -233,7 +271,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
               <span>{visibleCount} {visibleCount === 1 ? "note" : "notes"}</span>
               <button className="button text-button" onClick={() => setModal("collection")}><Plus size={16} /> Add table</button>
             </div>
-            {shownGroups.length === 0 && <div className="empty-state"><FolderOpen size={30} /><h2>{query.trim() ? "No matching notes" : "Your library is empty"}</h2><p>{query.trim() ? "Try a different file name." : "Add a table to start organizing notes."}</p></div>}
+            {shownGroups.length === 0 && <div className="empty-state"><FolderOpen size={30} /><h2>{hasFilters ? "ไม่พบเอกสารตามตัวกรอง" : "Your library is empty"}</h2><p>{hasFilters ? "ลองเปลี่ยนเดือน ประเภทเคส หรือเลือกทุกเดือนเพื่อดูเอกสารที่ยังไม่ระบุวันที่" : "Add a table to start organizing notes."}</p></div>}
             <div className="collection-list">
               {shownGroups.map((group) => {
                 const notes = visible.get(group.id) ?? [];
@@ -252,6 +290,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
                           {(note.woundCount ?? 0) > 0 && <span className="wound-count" title={`${note.woundCount} wound photos`}>
                             <Images size={14} aria-hidden="true" /><span className="visually-hidden">Wound photos: </span>{note.woundCount}
                           </span>}
+                          {note.caseType && <span className="note-case-type">{note.caseType}</span>}
                         </span>
                         <span className="note-name">{note.title}</span>
                       </button>
@@ -265,7 +304,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
           </>}
       </main>
     </div>
-    {(modal === "collection" || modal === "blank") && <CreateDialog kind={modal} collections={collections} currentYear={currentYear} destination={destination?.id} onClose={() => setModal(undefined)} onSubmit={async (title, collectionId, id, year) => {
+    {(modal === "collection" || modal === "blank") && <CreateDialog kind={modal} collections={collections} currentYear={currentYear} destination={destination?.id} onClose={() => setModal(undefined)} onSubmit={async (title, collectionId, id, year, details) => {
       if (modal === "collection") {
         const group = await repository.createCollection({ id, title, year });
         setLibrary((current) => current && ({ ...current, collections: [...current.collections.filter((entry) => entry.id !== group.id), group] }));
@@ -273,7 +312,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
         setQuery("");
       } else {
         assertNoteNameAvailable(library?.notes ?? [], title, id);
-        const note = await repository.createNote({ id, title, collectionId });
+        const note = await repository.createNote({ id, title, collectionId, ...details });
         addNote(note);
         showNote(note);
       }
@@ -303,10 +342,12 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     {documentAction?.kind === "menu" && <Dialog title={documentAction.note.title} description="Document actions" onClose={() => setDocumentAction(undefined)}>
       <div className="document-actions">
         <button className="button secondary" onClick={() => setDocumentAction({ kind: "rename", note: documentAction.note })}><Pencil size={17} /> Rename</button>
+        <button className="button secondary" onClick={() => setDocumentAction({ kind: "case", note: documentAction.note })}>วันที่และประเภทเคส</button>
         <button className="button secondary danger-text" onClick={() => setDocumentAction({ kind: "delete", note: documentAction.note })}><Trash2 size={17} /> Delete</button>
       </div>
     </Dialog>}
     {renameDialog}
+    {caseDialog}
     {documentAction?.kind === "delete" && <ConfirmRemoveDialog title="Delete document?"
       description={`“${documentAction.note.title}” and its pages will be permanently deleted.`}
       action="Delete document" pending="Deleting…" onClose={() => setDocumentAction(undefined)} onConfirm={async () => {
@@ -352,6 +393,34 @@ function TrashDialog({ tables, notes, onClose, onRestore }: {
     </ul>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions"><button className="button secondary" disabled={Boolean(busy)} onClick={onClose}>Close</button></div>
+  </Dialog>;
+}
+
+function CaseDetailsDialog({ note, onClose, onSubmit }: {
+  note: Note;
+  onClose: () => void;
+  onSubmit: (details: CaseDetails) => Promise<void>;
+}) {
+  const [details, setDetails] = useState<CaseDetails>({ caseDate: note.caseDate ?? null, caseType: note.caseType ?? null });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try { validateCaseDetails(details); await onSubmit(details); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save case details."); setBusy(false); }
+  }
+
+  return <Dialog title="วันที่และประเภทเคส" description={note.title} onClose={onClose} busy={busy}>
+    <form className="form-stack" onSubmit={submit}>
+      <CaseFields details={details} onChange={setDetails} disabled={busy} />
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        <button className="button primary" disabled={busy}>{busy ? "Saving…" : "บันทึกข้อมูลเคส"}</button></div>
+    </form>
   </Dialog>;
 }
 
@@ -427,11 +496,12 @@ function CreateDialog({ kind, collections, currentYear, destination, onClose, on
   currentYear: number;
   destination?: string;
   onClose: () => void;
-  onSubmit: (title: string, collectionId: string, id: string, year?: number) => Promise<void>;
+  onSubmit: (title: string, collectionId: string, id: string, year?: number, details?: CaseDetails) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [id] = useState(() => crypto.randomUUID());
+  const [details, setDetails] = useState<CaseDetails>({ caseDate: bangkokDate(), caseType: null });
   const isTable = kind === "collection";
   const years = Array.from({ length: Math.max(0, LAST_BUDDHIST_YEAR - currentYear + 1) }, (_, offset) => currentYear + offset);
 
@@ -444,7 +514,10 @@ function CreateDialog({ kind, collections, currentYear, destination, onClose, on
     if (!title) { setError("Enter a name."); return; }
     setError("");
     setBusy(true);
-    try { await onSubmit(title, String(data.get("collection") ?? ""), id, year); }
+    try {
+      if (!isTable) validateCaseDetails(details);
+      await onSubmit(title, String(data.get("collection") ?? ""), id, year, details);
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save."); }
     finally { setBusy(false); }
   }
@@ -455,6 +528,7 @@ function CreateDialog({ kind, collections, currentYear, destination, onClose, on
         {years.map((year) => <option key={year} value={year}>{yearTitle(year)}</option>)}
       </select></label> : <label>Note name<input name="title" autoFocus required maxLength={160} placeholder="e.g. Lecture notes" /></label>}
       {!isTable && <label>Table<select name="collection" aria-label="Table" defaultValue={destination || collections[0]?.id} required>{collections.map((group) => <option key={group.id} value={group.id}>{group.title}</option>)}</select></label>}
+      {!isTable && <CaseFields details={details} onChange={setDetails} disabled={busy} required />}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || (isTable && years.length === 0)}>{busy ? "Saving…" : "Create"}</button></div>
     </form>
