@@ -11,12 +11,12 @@ const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
 export const supabase = projectUrl && publishableKey ? createClient(projectUrl, publishableKey) : null;
 
-type NoteRow = { id: string; collection_id: string; title: string; created_at: string; cover_path: string | null; deleted_at: string | null; case_date: string | null; case_type: Note["caseType"]; note_pages?: { count: number }[] };
+type NoteRow = { id: string; collection_id: string; title: string; created_at: string; cover_path: string | null; deleted_at: string | null; case_date: string | null; case_month: string | null; case_type: Note["caseType"]; note_pages?: { count: number }[] };
 type CollectionRow = { id: string; title: string; buddhist_year: number | null; trashed_at: string | null };
 type PageRow = { page_number: number; kind: NotePage["kind"]; image_path: string | null; page_ratio: number; strokes: NotePage["strokes"] };
 type ApiError = { message: string; code?: string };
 const collectionColumns = "id,title,buddhist_year,trashed_at";
-const noteColumns = "id,collection_id,title,created_at,cover_path,deleted_at,case_date,case_type,note_pages(count)";
+const noteColumns = "id,collection_id,title,created_at,cover_path,deleted_at,case_date,case_month,case_type,note_pages(count)";
 
 function fromCollectionRow({ id, title, buddhist_year, trashed_at }: CollectionRow): Collection {
   return { id, title, year: buddhist_year ?? undefined, trashedAt: trashed_at ?? undefined };
@@ -30,7 +30,7 @@ function validateWoundPhotos(photos: WoundPhoto[]) {
 }
 
 function fromNoteRow(row: NoteRow): Note {
-  return { id: row.id, collectionId: row.collection_id, title: row.title, createdAt: row.created_at, cover: row.cover_path, woundCount: row.note_pages?.[0]?.count ?? 0, caseDate: row.case_date ?? null, caseType: row.case_type ?? null };
+  return { id: row.id, collectionId: row.collection_id, title: row.title, createdAt: row.created_at, cover: row.cover_path, woundCount: row.note_pages?.[0]?.count ?? 0, caseDate: row.case_date ?? null, caseMonth: row.case_month ?? null, caseType: row.case_type ?? null };
 }
 
 function unwrap<T>({ data, error }: { data: T | null; error: ApiError | null }): T {
@@ -266,7 +266,7 @@ export const demoRepository: NoteRepository = {
     validateCaseDetails(input);
     const wounds = input.wounds ?? [];
     if (wounds.length) validateWoundPhotos(wounds);
-    const note: Note = { id: input.id, collectionId: input.collectionId, title: input.title, cover: input.thumbnail ?? null, createdAt: new Date().toISOString(), caseDate: input.caseDate ?? null, caseType: input.caseType ?? null };
+    const note: Note = { id: input.id, collectionId: input.collectionId, title: input.title, cover: input.thumbnail ?? null, createdAt: new Date().toISOString(), caseDate: input.caseDate ?? null, caseMonth: input.caseDate?.slice(0, 7) ?? null, caseType: input.caseType ?? null };
     await update<DemoLibrary>(demoKey, (stored) => {
       const library = stored ?? createDemoLibrary();
       assertNoteNameAvailable(library.notes, note.title, note.id);
@@ -301,6 +301,7 @@ export const demoRepository: NoteRepository = {
       const library = stored ?? createDemoLibrary();
       const note = library.notes.find((entry) => entry.id === id);
       if (!note) throw new Error("This note could not be found.");
+      if ((note.caseDate ?? null) !== details.caseDate) note.caseMonth = details.caseDate?.slice(0, 7) ?? null;
       Object.assign(note, details);
       updated = { ...note, woundCount: demoPages(library, id).filter((page) => page.kind === "wound").length };
       return library;

@@ -20,6 +20,10 @@ export function bangkokDate(date = new Date()) {
   return ["year", "month", "day"].map((type) => parts.find((part) => part.type === type)!.value).join("-");
 }
 
+const thaiMonthFormat = new Intl.DateTimeFormat("th-TH-u-ca-buddhist-nu-latn", { timeZone: "UTC", month: "long", year: "numeric" });
+export const thaiMonthTitle = (month: string) => thaiMonthFormat.format(new Date(`${month}-01T00:00:00Z`));
+export const noteMonth = (note: Pick<Note, "caseMonth" | "caseDate">) => note.caseMonth ?? note.caseDate?.slice(0, 7) ?? null;
+
 export function isCaseDate(value: string) {
   if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value);
@@ -43,6 +47,7 @@ export type Note = {
   cover: string | Blob | null;
   woundCount?: number;
   caseDate?: string | null;
+  caseMonth?: string | null;
   caseType?: CaseType | null;
   sample?: number;
 };

@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import type { Session } from "@supabase/supabase-js";
 import { ArrowDown, ArrowUp, BookOpen, ChevronDown, Cloud, Download, Ellipsis, FilePlus2, Folder, FolderOpen, Grid2X2, Images, LogOut, Pencil, Plus, RotateCcw, ScanLine, Search, Trash2, X } from "lucide-react";
 import { cloudRepository, demoRepository, supabase } from "../lib/repository";
-import { assertNoteNameAvailable, bangkokDate, buddhistYear, CASE_TYPES, LAST_BUDDHIST_YEAR, validateCaseDetails, yearTitle, type CaseDetails, type CaseType, type Collection, type Library, type Note, type NoteRepository } from "../lib/models";
+import { assertNoteNameAvailable, bangkokDate, buddhistYear, CASE_TYPES, LAST_BUDDHIST_YEAR, noteMonth, thaiMonthTitle, validateCaseDetails, yearTitle, type CaseDetails, type CaseType, type Collection, type Library, type Note, type NoteRepository } from "../lib/models";
 import { Dialog, MediaImage, PreviewSheet } from "./ui";
 import { CaseFields } from "./case-fields";
 
@@ -115,10 +115,21 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     return { collections, notes: library.notes.filter((note) => activeIds.has(note.collectionId)) };
   }, [library]);
 
+  const monthYears = useMemo(() => {
+    const years = new Set([currentYear - 543, currentYear - 544]);
+    if (month) years.add(Number(month.slice(0, 4)));
+    for (const group of activeLibrary?.collections ?? []) if (group.year) years.add(group.year - 543);
+    for (const note of activeLibrary?.notes ?? []) {
+      const value = noteMonth(note);
+      if (value) years.add(Number(value.slice(0, 4)));
+    }
+    return [...years].sort((first, second) => second - first);
+  }, [activeLibrary, currentYear, month]);
+
   const monthNotes = useMemo(() => {
     const table = activeLibrary?.collections.find((group) => tableKey(group) === collection);
     return (activeLibrary?.notes ?? []).filter((note) => (!collection || note.collectionId === table?.id)
-      && (!month || note.caseDate?.slice(0, 7) === month));
+      && (!month || noteMonth(note) === month));
   }, [activeLibrary, collection, month]);
   const caseCounts = useMemo(() => {
     const counts = { OPD: 0, IPD: 0, Rape: 0, OSCC: 0, unclassified: 0 };
@@ -245,7 +256,15 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
         {error ? <div className="empty-state" role="alert"><p>{error}</p><button className="button secondary" onClick={loadLibrary}>Try again</button></div> :
           !library ? <p className="loading-library" role="status">Loading your notes…</p> : <>
             <div className="case-filters">
-              <label>เดือนที่เกิดเคส<input type="month" aria-label="เดือนที่เกิดเคส" value={month} onChange={(event) => setMonth(event.target.value)} /></label>
+              <label>เดือน<select aria-label="เดือน" value={month} onChange={(event) => setMonth(event.target.value)}>
+                <option value="">ทุกเดือน</option>
+                {monthYears.map((year) => <optgroup key={year} label={yearTitle(year + 543)}>
+                  {Array.from({ length: 12 }, (_, index) => {
+                    const value = `${year}-${String(index + 1).padStart(2, "0")}`;
+                    return <option key={value} value={value}>{thaiMonthTitle(value)}</option>;
+                  })}
+                </optgroup>)}
+              </select></label>
               <button type="button" className="button secondary" aria-pressed={!month} onClick={() => setMonth("")}>ทุกเดือน</button>
               <label>ประเภทเคส<select aria-label="กรองประเภทเคส" value={caseType} onChange={(event) => setCaseType(event.target.value as typeof caseType)}>
                 <option value="">ทุกประเภท</option>
