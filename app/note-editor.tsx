@@ -72,7 +72,7 @@ function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, o
     <header className="editor-header">
       <button className="button text-button editor-back" aria-label="Library" onClick={onBack}><ArrowLeft size={19} /> <span>Library</span></button>
       <EditorTitle title={note.title} onRename={onRename} onPrevious={onPrevious} onNext={onNext} />
-      <button className="icon-button" type="button" aria-label="วันที่และประเภทเคส" title="วันที่และประเภทเคส" onClick={onEditCase}><CalendarDays size={18} /></button>
+      <button className="icon-button" type="button" aria-label="วันที่ตรวจและประเภทเคส" title="วันที่ตรวจและประเภทเคส" onClick={onEditCase}><CalendarDays size={18} /></button>
     </header>
     <div className="empty-state editor-state">{error ? <><p role="alert">{error}</p><button className="button secondary" onClick={() => { setError(""); setLoad((value) => value + 1); }}>Try again</button></> : <p role="status">Opening note…</p>}</div>
   </main>;
@@ -248,8 +248,8 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
           aria-label={name} aria-pressed={value === color} style={{ background: value }} onClick={() => onPreferences({ ...preferences, color: value })} />)}
       </div>
       <label className="pencil-setting"><input type="checkbox" checked={pencilOnly} onChange={(event) => onPreferences({ ...preferences, pencilOnly: event.target.checked })} /> Pencil only</label>
-      <button className="button secondary" type="button" aria-label="วันที่และประเภทเคส" title="วันที่และประเภทเคส" disabled={leaving} onClick={onEditCase}>
-        <CalendarDays size={16} />{note.caseType ?? "ข้อมูลเคส"}
+      <button className="button secondary" type="button" aria-label="วันที่ตรวจและประเภทเคส" title="วันที่ตรวจและประเภทเคส" disabled={leaving} onClick={onEditCase}>
+        <CalendarDays size={16} />{[note.isOscc && "OSCC", note.caseType].filter(Boolean).join(" · ") || "ข้อมูลเคส"}
       </button>
     </div>
     <div className="view-controls">

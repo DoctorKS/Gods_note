@@ -66,7 +66,7 @@ export function BatchImport({ collections, notes, destination, repository, onClo
     const batch: BatchItem[] = files.map((file) => ({
       file, id: crypto.randomUUID(),
       title: file.name.replace(/\.[^.]+$/, "").trim().slice(0, 160) || "Untitled document",
-      caseDate: bangkokDate(), caseType: null,
+      caseDate: bangkokDate(), caseType: null, isOscc: false,
     }));
     setItems((list) => [...list, ...batch]);
     setCurrentId(batch[0].id);
@@ -106,7 +106,7 @@ export function BatchImport({ collections, notes, destination, repository, onClo
       if (!item.result) continue;
       setBusy(`Saving ${index + 1} of ${unsaved.length}…`);
       try {
-        const note = await repository.createNote({ id: item.id, collectionId, title: item.title.trim(), caseDate: item.caseDate, caseType: item.caseType, wounds: item.wounds, ...item.result });
+        const note = await repository.createNote({ id: item.id, collectionId, title: item.title.trim(), caseDate: item.caseDate, caseType: item.caseType, isOscc: item.isOscc, wounds: item.wounds, ...item.result });
         patchItem(item.id, { saved: true, error: undefined });
         onSaved(note);
         count++;

@@ -10,9 +10,9 @@ const bangkokYear = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Bangkok",
 export const buddhistYear = (date = new Date()) => Number(bangkokYear.format(date)) + 543;
 export const yearTitle = (year: number) => `พ.ศ. ${year}`;
 
-export const CASE_TYPES = ["OPD", "IPD", "Rape", "OSCC"] as const;
+export const CASE_TYPES = ["OPD", "IPD"] as const;
 export type CaseType = typeof CASE_TYPES[number];
-export type CaseDetails = { caseDate: string | null; caseType: CaseType | null };
+export type CaseDetails = { caseDate: string | null; caseType: CaseType | null; isOscc: boolean };
 
 const bangkokDateFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" });
 export function bangkokDate(date = new Date()) {
@@ -30,9 +30,22 @@ export function isCaseDate(value: string) {
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
 
+export function inspectionDateText(value: string | null) {
+  if (!value || !isCaseDate(value)) return value ?? "";
+  return `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
+}
+
+export function parseInspectionDate(value: string) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+  if (!match) return null;
+  const date = `${match[3]}-${match[2]}-${match[1]}`;
+  return isCaseDate(date) ? date : null;
+}
+
 export function validateCaseDetails(details: Partial<CaseDetails>) {
-  if (details.caseDate != null && !isCaseDate(details.caseDate)) throw new Error("Choose a valid case date.");
+  if (details.caseDate != null && !isCaseDate(details.caseDate)) throw new Error("กรอกวันที่ตรวจในรูปแบบ dd/mm/yyyy ให้ถูกต้อง");
   if (details.caseType != null && !CASE_TYPES.includes(details.caseType)) throw new Error("Choose a valid case type.");
+  if (details.isOscc !== undefined && typeof details.isOscc !== "boolean") throw new Error("Choose a valid OSCC setting.");
 }
 
 export type Collection = { id: string; title: string; year?: number; trashedAt?: string };
@@ -49,6 +62,7 @@ export type Note = {
   caseDate?: string | null;
   caseMonth?: string | null;
   caseType?: CaseType | null;
+  isOscc?: boolean;
   sample?: number;
 };
 

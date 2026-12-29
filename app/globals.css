@@ -90,10 +90,22 @@ svg { flex-shrink: 0; }
 .case-summary strong { color: var(--ink); font-size: 1.05rem; }
 .case-summary .case-total { background: var(--blue-pale); color: var(--blue-deep); }
 .case-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.inspection-date-field, .case-type-field { display: grid; gap: 6px; min-width: 0; }
+.inspection-date-input { position: relative; }
+.inspection-date-input > input { width: 100%; padding-right: 44px; }
+.inspection-calendar { position: absolute; top: 0; right: 0; bottom: 0; width: 42px; display: grid; place-items: center; color: var(--muted); }
+.inspection-calendar:focus-within { outline: 2px solid var(--blue); border-radius: 8px; }
+.inspection-calendar input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.inspection-calendar input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+.case-type-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.case-type-row select { flex: 1; width: 0; }
+.case-fields .case-oscc, .case-filters .case-oscc { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.case-fields .case-oscc input, .case-filters .case-oscc input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--blue); }
+.case-filters .case-oscc { min-height: 42px; }
 .note-case-type {
   position: absolute; right: 4px; bottom: 4px; padding: 4px 7px; border-radius: 6px;
   background: #fffffff2; color: var(--blue-deep); font-size: .72rem; font-weight: 700; line-height: 1;
-  box-shadow: 0 1px 5px #20325233; pointer-events: none;
+  box-shadow: 0 1px 5px #20325233; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
 }
 .search-box, .select-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); }
 .search-box { width: min(100%, 360px); min-width: 120px; display: flex; gap: 8px; align-items: center; padding: 0 11px; }

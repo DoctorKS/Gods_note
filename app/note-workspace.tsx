@@ -84,6 +84,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
   const [query, setQuery] = useState("");
   const [month, setMonth] = useState(() => bangkokDate().slice(0, 7));
   const [caseType, setCaseType] = useState<CaseType | "" | "unclassified">("");
+  const [osccOnly, setOsccOnly] = useState(false);
   const [sort, setSort] = useState<"name" | "date">("date");
   const [ascending, setAscending] = useState(false);
   const [currentYear] = useState(() => buddhistYear());
@@ -132,8 +133,11 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
       && (!month || noteMonth(note) === month));
   }, [activeLibrary, collection, month]);
   const caseCounts = useMemo(() => {
-    const counts = { OPD: 0, IPD: 0, Rape: 0, OSCC: 0, unclassified: 0 };
-    for (const note of monthNotes) counts[note.caseType ?? "unclassified"]++;
+    const counts = { OPD: 0, IPD: 0, OSCC: 0, unclassified: 0 };
+    for (const note of monthNotes) {
+      counts[note.caseType ?? "unclassified"]++;
+      if (note.isOscc) counts.OSCC++;
+    }
     return counts;
   }, [monthNotes]);
 
@@ -143,6 +147,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     for (const note of monthNotes) {
       if (text && !note.title.toLocaleLowerCase().includes(text)) continue;
       if (caseType && (note.caseType ?? "unclassified") !== caseType) continue;
+      if (osccOnly && !note.isOscc) continue;
       const notes = groups.get(note.collectionId) ?? [];
       notes.push(note);
       groups.set(note.collectionId, notes);
@@ -152,7 +157,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
       return (ascending ? order : -order) || first.id.localeCompare(second.id);
     });
     return groups;
-  }, [monthNotes, caseType, query, sort, ascending]);
+  }, [monthNotes, caseType, osccOnly, query, sort, ascending]);
 
   function showNote(note: Note, pageNumber = 1) {
     if (!openNote) setScrollPosition(window.scrollY);
@@ -171,7 +176,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
   const currentYearTable = collections.find(({ year }) => year === currentYear);
   const activeTable = collections.find((group) => tableKey(group) === collection);
   const destination = collection ? activeTable : currentYearTable ?? collections[0];
-  const hasFilters = Boolean(month || caseType || query.trim());
+  const hasFilters = Boolean(month || caseType || osccOnly || query.trim());
   const shownGroups = collections.filter((group) => (!collection || tableKey(group) === collection) && (!hasFilters || visible.has(group.id)));
   const visibleCount = shownGroups.reduce((count, group) => count + (visible.get(group.id)?.length ?? 0), 0);
 
@@ -271,9 +276,11 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
                 {CASE_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                 <option value="unclassified">ยังไม่ระบุ</option>
               </select></label>
+              <label className="case-oscc"><input type="checkbox" checked={osccOnly} onChange={(event) => setOsccOnly(event.target.checked)} />OSCC</label>
             </div>
             <div className="case-summary" role="group" aria-label="จำนวนเคสตามเดือนและตารางที่เลือก" aria-live="polite">
               {CASE_TYPES.map((type) => <span key={type}>{type}<strong>{caseCounts[type]}</strong></span>)}
+              <span>OSCC<strong>{caseCounts.OSCC}</strong></span>
               {caseCounts.unclassified > 0 && <span>ยังไม่ระบุ<strong>{caseCounts.unclassified}</strong></span>}
               <span className="case-total">รวม<strong>{monthNotes.length}</strong></span>
             </div>
@@ -309,7 +316,10 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
                           {(note.woundCount ?? 0) > 0 && <span className="wound-count" title={`${note.woundCount} wound photos`}>
                             <Images size={14} aria-hidden="true" /><span className="visually-hidden">Wound photos: </span>{note.woundCount}
                           </span>}
-                          {note.caseType && <span className="note-case-type">{note.caseType}</span>}
+                          {(note.caseType || note.isOscc) && <span className="note-case-type">
+                            {note.isOscc && <span>OSCC</span>}
+                            {note.caseType && <span>{note.caseType}</span>}
+                          </span>}
                         </span>
                         <span className="note-name">{note.title}</span>
                       </button>
@@ -361,7 +371,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     {documentAction?.kind === "menu" && <Dialog title={documentAction.note.title} description="Document actions" onClose={() => setDocumentAction(undefined)}>
       <div className="document-actions">
         <button className="button secondary" onClick={() => setDocumentAction({ kind: "rename", note: documentAction.note })}><Pencil size={17} /> Rename</button>
-        <button className="button secondary" onClick={() => setDocumentAction({ kind: "case", note: documentAction.note })}>วันที่และประเภทเคส</button>
+        <button className="button secondary" onClick={() => setDocumentAction({ kind: "case", note: documentAction.note })}>วันที่ตรวจและประเภทเคส</button>
         <button className="button secondary danger-text" onClick={() => setDocumentAction({ kind: "delete", note: documentAction.note })}><Trash2 size={17} /> Delete</button>
       </div>
     </Dialog>}
@@ -420,7 +430,7 @@ function CaseDetailsDialog({ note, onClose, onSubmit }: {
   onClose: () => void;
   onSubmit: (details: CaseDetails) => Promise<void>;
 }) {
-  const [details, setDetails] = useState<CaseDetails>({ caseDate: note.caseDate ?? null, caseType: note.caseType ?? null });
+  const [details, setDetails] = useState<CaseDetails>({ caseDate: note.caseDate ?? null, caseType: note.caseType ?? null, isOscc: note.isOscc ?? false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -433,7 +443,7 @@ function CaseDetailsDialog({ note, onClose, onSubmit }: {
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save case details."); setBusy(false); }
   }
 
-  return <Dialog title="วันที่และประเภทเคส" description={note.title} onClose={onClose} busy={busy}>
+  return <Dialog title="วันที่ตรวจและประเภทเคส" description={note.title} onClose={onClose} busy={busy}>
     <form className="form-stack" onSubmit={submit}>
       <CaseFields details={details} onChange={setDetails} disabled={busy} />
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -520,7 +530,7 @@ function CreateDialog({ kind, collections, currentYear, destination, onClose, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [id] = useState(() => crypto.randomUUID());
-  const [details, setDetails] = useState<CaseDetails>({ caseDate: bangkokDate(), caseType: null });
+  const [details, setDetails] = useState<CaseDetails>({ caseDate: bangkokDate(), caseType: null, isOscc: false });
   const isTable = kind === "collection";
   const years = Array.from({ length: Math.max(0, LAST_BUDDHIST_YEAR - currentYear + 1) }, (_, offset) => currentYear + offset);
 
