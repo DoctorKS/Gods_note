@@ -134,17 +134,18 @@ export function WoundPicker({ photos, maxPhotos, repository, disabled, onChange,
   </div>;
 }
 
-export function WoundUpload({ library, repository, destination, onClose, onDone }: {
+export function WoundUpload({ library, repository, destination, targetNote, onClose, onDone }: {
   library: Library;
   repository: NoteRepository;
   destination?: string;
+  targetNote?: Note;
   onClose: () => void;
   onDone: (note: Note, pageNumber: number) => void;
 }) {
-  const [collectionId, setCollectionId] = useState(() => library.collections.find((group) => group.id === destination)?.id
+  const [collectionId, setCollectionId] = useState(() => targetNote?.collectionId ?? library.collections.find((group) => group.id === destination)?.id
     ?? library.collections.find((group) => group.year === buddhistYear() || group.title === String(buddhistYear()))?.id
     ?? library.collections[0]?.id ?? "");
-  const [noteId, setNoteId] = useState("");
+  const [noteId, setNoteId] = useState(targetNote?.id ?? "");
   const [photos, setPhotos] = useState<WoundPhoto[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -152,7 +153,7 @@ export function WoundUpload({ library, repository, destination, onClose, onDone 
   const [error, setError] = useState("");
   const collections = [...library.collections].sort((first, second) => titleOrder.compare(first.title, second.title));
   const documents = library.notes.filter((note) => note.collectionId === collectionId).sort((first, second) => titleOrder.compare(first.title, second.title));
-  const selected = documents.find(({ id }) => id === noteId);
+  const selected = targetNote ?? documents.find(({ id }) => id === noteId);
 
   async function save() {
     if (!selected || !photos.length || preparing || saving) return;
@@ -171,12 +172,12 @@ export function WoundUpload({ library, repository, destination, onClose, onDone 
 
   return <Dialog title="Upload wound photos" description="Add photos in order after the last page of a document." onClose={onClose} busy={preparing || saving}>
     <div className="form-stack">
-      <div className="wound-destination">
+      {targetNote ? <p>เอกสารปลายทาง: <strong>{targetNote.title}</strong></p> : <div className="wound-destination">
         <label>พ.ศ.<select aria-label="พ.ศ." value={collectionId} disabled={preparing || attempted} onChange={(event) => { setCollectionId(event.target.value); setNoteId(""); }}>
           {collections.map((group) => <option key={group.id} value={group.id}>{group.year ? yearTitle(group.year) : group.title}</option>)}
         </select></label>
         <DocumentAutocomplete key={collectionId} documents={documents} value={noteId} disabled={preparing || attempted} onChange={setNoteId} />
-      </div>
+      </div>}
       <WoundPicker photos={photos} maxPhotos={MAX_BATCH_IMAGES} repository={repository} disabled={preparing || attempted}
         onChange={setPhotos} onBusyChange={setPreparing} />
       {preparing && <p className="muted" role="status">Preparing wound photos…</p>}

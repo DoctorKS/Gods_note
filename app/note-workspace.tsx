@@ -92,7 +92,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
   const [collection, setCollection] = useState(currentYearKey);
   const [modal, setModal] = useState<"collection" | "blank" | "upload" | "batch" | "wound" | "backup" | "trash">();
   const [openNote, setOpenNote] = useState<Note>();
-  const [initialPage, setInitialPage] = useState(1);
+  const [initialPage, setInitialPage] = useState<number>();
   const [tableToTrash, setTableToTrash] = useState<Collection>();
   const [documentAction, setDocumentAction] = useState<{ kind: "menu" | "rename" | "case" | "delete"; note: Note }>();
   const [scrollPosition, setScrollPosition] = useState(0);
@@ -159,7 +159,7 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     return groups;
   }, [monthNotes, caseType, osccOnly, query, sort, ascending]);
 
-  function showNote(note: Note, pageNumber = 1) {
+  function showNote(note: Note, pageNumber?: number) {
     if (!openNote) setScrollPosition(window.scrollY);
     setInitialPage(pageNumber);
     setOpenNote(note);
@@ -219,9 +219,12 @@ function Workspace({ repository, email }: { repository: NoteRepository; email?: 
     return <>
       <NoteEditor note={openNote} initialPage={initialPage} repository={repository} onBack={returnToLibrary} onRename={() => setDocumentAction({ kind: "rename", note: openNote })}
         onEditCase={() => setDocumentAction({ kind: "case", note: openNote })}
+        onAddWounds={() => setModal("wound")} onNoteChanged={(note) => { addNote(note); setOpenNote(note); }}
         onPrevious={previous ? () => showNote(previous) : undefined} onNext={next ? () => showNote(next) : undefined} />
       {renameDialog}
       {caseDialog}
+      {modal === "wound" && activeLibrary && <WoundUpload library={activeLibrary} targetNote={openNote} repository={repository}
+        onClose={() => setModal(undefined)} onDone={(note, pageNumber) => { setModal(undefined); void loadLibrary(); showNote(note, pageNumber); }} />}
     </>;
   }
 

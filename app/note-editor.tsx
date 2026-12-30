@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
-import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Eraser, Highlighter, LoaderCircle, Minus, Pencil, PenLine, Plus, Save, Undo2 } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Eraser, Highlighter, ImagePlus, LoaderCircle, Minus, Pencil, PenLine, Plus, Save, Trash2, Undo2 } from "lucide-react";
 import type { InkPoint, Note, NotePage, NoteRepository, Stroke } from "../lib/models";
 import { drawStroke } from "../lib/ink";
-import { MediaImage, PreviewSheet } from "./ui";
+import { Dialog, MediaImage, PreviewSheet } from "./ui";
 import { usePaperViewport } from "./use-paper-viewport";
 
 const colors = [
@@ -16,7 +16,7 @@ const colors = [
 ];
 
 type DocumentNavigation = { onPrevious?: () => void; onNext?: () => void };
-type EditorProps = DocumentNavigation & { note: Note; initialPage?: number; repository: NoteRepository; onBack: () => void; onRename: () => void; onEditCase: () => void };
+type EditorProps = DocumentNavigation & { note: Note; initialPage?: number; repository: NoteRepository; onBack: () => void; onRename: () => void; onEditCase: () => void; onAddWounds: () => void; onNoteChanged: (note: Note) => void };
 type Preferences = { tool: Stroke["tool"]; color: string; pencilOnly: boolean };
 type DocumentEditorProps = EditorProps & { preferences: Preferences; onPreferences: (preferences: Preferences) => void };
 
@@ -41,16 +41,18 @@ export function NoteEditor(props: EditorProps) {
   return <DocumentEditor key={props.note.id} {...props} preferences={preferences} onPreferences={setPreferences} />;
 }
 
-function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, onEditCase, onPrevious, onNext, preferences, onPreferences }: DocumentEditorProps) {
+function DocumentEditor({ note, initialPage, repository, onBack, onRename, onEditCase, onAddWounds, onNoteChanged, onPrevious, onNext, preferences, onPreferences }: DocumentEditorProps) {
   const [pages, setPages] = useState<NotePage[]>();
   const [pageIndex, setPageIndex] = useState(0);
   const [error, setError] = useState("");
   const [load, setLoad] = useState(0);
   useEffect(() => {
     let active = true;
+    setPages(undefined);
+    setError("");
     repository.openNote(note.id).then((data) => {
       if (!active) return;
-      const index = data.findIndex((page) => page.number === initialPage);
+      const index = initialPage === undefined ? 0 : data.findIndex((page) => page.number === initialPage);
       if (index < 0) throw new Error("This page could not be found. Return to the library and reopen the document.");
       setPageIndex(index);
       setPages(data);
@@ -61,8 +63,14 @@ function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, o
   }, [load, note.id, initialPage, repository]);
 
   const page = pages?.[pageIndex];
-  if (page && pages) return <WritingSurface key={page.number} note={note} page={page} pageCount={pages.length} pageIndex={pageIndex}
-    repository={repository} onBack={onBack} onRename={onRename} onEditCase={onEditCase} onPrevious={onPrevious} onNext={onNext} preferences={preferences} onPreferences={onPreferences}
+  if (page && pages) return <WritingSurface key={page.id ?? page.number} note={note} page={page} pageCount={pages.length} pageIndex={pageIndex}
+    repository={repository} onBack={onBack} onRename={onRename} onEditCase={onEditCase} onAddWounds={onAddWounds} onNoteChanged={onNoteChanged} onPrevious={onPrevious} onNext={onNext} preferences={preferences} onPreferences={onPreferences}
+    onDelete={async () => {
+      const result = await repository.deletePage(note.id, page);
+      setPages(result.pages);
+      setPageIndex(Math.min(pageIndex, result.pages.length - 1));
+      onNoteChanged(result.note);
+    }}
     onNavigate={(index, strokes) => {
       setPages((current) => current?.map((item) => item.number === page.number ? { ...item, strokes } : item));
       setPageIndex(index);
@@ -78,11 +86,12 @@ function DocumentEditor({ note, initialPage = 1, repository, onBack, onRename, o
   </main>;
 }
 
-function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, onRename, onEditCase, onPrevious, onNext, preferences, onPreferences, onNavigate }: DocumentEditorProps & {
+function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, onRename, onEditCase, onAddWounds, onPrevious, onNext, preferences, onPreferences, onNavigate, onDelete }: DocumentEditorProps & {
   page: NotePage;
   pageCount: number;
   pageIndex: number;
   onNavigate: (pageIndex: number, strokes: Stroke[]) => void;
+  onDelete: () => Promise<void>;
 }) {
   const { tool, color, pencilOnly } = preferences;
   const viewport = usePaperViewport();
@@ -91,6 +100,8 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
   const [error, setError] = useState("");
   const [imageError, setImageError] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [count, setCount] = useState(page.strokes.length);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokes = useRef(page.strokes);
@@ -150,7 +161,7 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
       setStatus("saving");
       setError("");
       try {
-        await repository.saveInk(note.id, page.number, snapshot);
+        await repository.saveInk(note.id, page.number, snapshot, page.id);
         saved.current = snapshot;
         setStatus(strokes.current === snapshot ? "saved" : "dirty");
         return true;
@@ -225,8 +236,31 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
     else setLeaving(false);
   }
 
+  async function addWounds() {
+    if (draft.current || leaving) return;
+    setLeaving(true);
+    const saved = await flush();
+    setLeaving(false);
+    if (saved) onAddWounds();
+  }
+
+  async function deleteCurrentPage() {
+    if (draft.current || leaving || deleting) return;
+    setDeleting(true);
+    setLeaving(true);
+    setError("");
+    try {
+      if (await flush()) await onDelete();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the page. Please retry.");
+    } finally {
+      setDeleting(false);
+      setLeaving(false);
+    }
+  }
+
   const tools = [{ name: "pen", icon: PenLine }, { name: "highlighter", icon: Highlighter }, { name: "eraser", icon: Eraser }] as const;
-  return <main className="editor editor-document">
+  return <><main className="editor editor-document">
     <header className="editor-header">
       <button className="button text-button editor-back" aria-label="Library" onClick={() => void leave(onBack)} disabled={leaving}><ArrowLeft size={19} /> <span>Library</span></button>
       <EditorTitle title={note.title} onRename={onRename} disabled={leaving}
@@ -235,7 +269,7 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
         <span role="status" className={status === "error" ? "form-error" : "muted"}>
           {status === "saved" ? <><Check size={16} /> Saved</> : status === "saving" ? <><LoaderCircle size={16} className="spinner" /> Saving…</> : status === "error" ? "Save failed" : "Unsaved changes"}
         </span>
-        <button className="icon-button" type="button" aria-label="Save note" disabled={status === "saved" || status === "saving"} onClick={() => void flush()}><Save size={18} /></button>
+        <button className="icon-button" type="button" aria-label="Save note" disabled={leaving || status === "saved" || status === "saving"} onClick={() => void flush()}><Save size={18} /></button>
       </div>
     </header>
     <div className="editor-toolbar" aria-label="Writing tools">
@@ -251,6 +285,7 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
       <button className="button secondary" type="button" aria-label="วันที่ตรวจและประเภทเคส" title="วันที่ตรวจและประเภทเคส" disabled={leaving} onClick={onEditCase}>
         <CalendarDays size={16} />{[note.isOscc && "OSCC", note.caseType].filter(Boolean).join(" · ") || "ข้อมูลเคส"}
       </button>
+      <button className="button secondary" type="button" disabled={leaving} onClick={() => void addWounds()}><ImagePlus size={17} />Add wound photos</button>
     </div>
     <div className="view-controls">
       {pageCount > 1 && <nav className="page-nav" aria-label="Document pages">
@@ -265,6 +300,9 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
         <button className="button secondary" type="button" aria-label="Fit width" title="Fit width" onClick={viewport.fit}>Fit</button>
         <button className="icon-button" type="button" aria-label="Zoom in" disabled={!viewport.canZoomIn} onClick={() => viewport.zoomBy(Math.SQRT2)}><Plus size={17} /></button>
       </div>
+      <button className="button secondary danger-text" type="button" aria-label="ลบหน้านี้" disabled={leaving || pageCount <= 1}
+        title={pageCount <= 1 ? "ต้องเหลืออย่างน้อย 1 หน้า ใช้เมนูลบเอกสารใน Library เมื่อต้องการลบทั้งชุด" : "ลบหน้านี้"}
+        onClick={() => { if (!draft.current) { setError(""); setConfirmDelete(true); } }}><Trash2 size={16} />ลบหน้า</button>
     </div>
     {(error || imageError) && <p className="editor-error form-error" role="alert">{error || "The page image could not load. Return to the library and reopen the note to try again."}</p>}
     <div ref={viewport.stageRef} className="paper-stage" role="region" aria-label="Paper viewport" tabIndex={0}>
@@ -278,5 +316,13 @@ function WritingSurface({ note, page, pageCount, pageIndex, repository, onBack, 
         </div>
       </div>
     </div>
-  </main>;
+  </main>
+    {confirmDelete && <Dialog title="ลบหน้านี้?" description={`หน้า ${pageIndex + 1} ของ “${note.title}” พร้อมรูปและลายเขียนในหน้านี้จะถูกลบถาวร`} onClose={() => setConfirmDelete(false)} busy={deleting}>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button className="button secondary" type="button" disabled={deleting} onClick={() => setConfirmDelete(false)}>ยกเลิก</button>
+        <button className="button primary danger-button" type="button" disabled={deleting} onClick={() => void deleteCurrentPage()}>{deleting ? "กำลังลบ…" : "ยืนยันลบหน้า"}</button>
+      </div>
+    </Dialog>}
+  </>;
 }

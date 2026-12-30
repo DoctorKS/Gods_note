@@ -87,6 +87,7 @@ export type InkPoint = { x: number; y: number; pressure: number };
 export type Stroke = { points: InkPoint[]; color: string; tool: "pen" | "highlighter" | "eraser" };
 
 export type NotePage = {
+  id?: string;
   number: number;
   kind: "document" | "wound";
   background: string | Blob | null;
@@ -115,6 +116,7 @@ export interface NoteRepository {
   deleteNote(id: string): Promise<void>;
   appendWoundPhotos(id: string, photos: WoundPhoto[]): Promise<number>;
   openNote(id: string): Promise<NotePage[]>;
-  saveInk(id: string, pageNumber: number, strokes: Stroke[]): Promise<void>;
+  deletePage(id: string, page: Pick<NotePage, "id" | "number">): Promise<{ note: Note; pages: NotePage[] }>;
+  saveInk(id: string, pageNumber: number, strokes: Stroke[], pageId?: string): Promise<void>;
   imageUrl(path: string): Promise<string>;
 }

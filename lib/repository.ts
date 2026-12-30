@@ -13,7 +13,7 @@ export const supabase = projectUrl && publishableKey ? createClient(projectUrl, 
 
 type NoteRow = { id: string; collection_id: string; title: string; created_at: string; cover_path: string | null; deleted_at: string | null; case_date: string | null; case_month: string | null; case_type: Note["caseType"]; is_oscc: boolean; note_pages?: { count: number }[] };
 type CollectionRow = { id: string; title: string; buddhist_year: number | null; trashed_at: string | null };
-type PageRow = { page_number: number; kind: NotePage["kind"]; image_path: string | null; page_ratio: number; strokes: NotePage["strokes"] };
+type PageRow = { id: string; page_number: number; kind: NotePage["kind"]; image_path: string | null; page_ratio: number; strokes: NotePage["strokes"] };
 type ApiError = { message: string; code?: string };
 const collectionColumns = "id,title,buddhist_year,trashed_at";
 const noteColumns = "id,collection_id,title,created_at,cover_path,deleted_at,case_date,case_month,case_type,is_oscc,note_pages(count)";
@@ -182,12 +182,24 @@ export function cloudRepository(owner: string): NoteRepository {
     },
     async openNote(id) {
       const pages = await readPages<PageRow>((from, to) => client.from("note_pages")
-        .select("page_number,kind,image_path,page_ratio,strokes").eq("note_id", id).order("page_number").range(from, to));
+        .select("id,page_number,kind,image_path,page_ratio,strokes").eq("note_id", id).order("page_number").range(from, to));
       if (!pages.length) throw new Error("This note could not be found.");
-      return pages.map((page) => ({ number: page.page_number, kind: page.kind, background: page.image_path, ratio: page.page_ratio, strokes: page.strokes }));
+      return pages.map((page) => ({ id: page.id, number: page.page_number, kind: page.kind, background: page.image_path, ratio: page.page_ratio, strokes: page.strokes }));
     },
-    async saveInk(id, pageNumber, strokes) {
-      unwrap(await client.from("note_pages").update({ strokes }).eq("note_id", id).eq("page_number", pageNumber).select("note_id").single());
+    async deletePage(id, page) {
+      if (!page.id) throw new Error("Reopen the document before deleting a page.");
+      const paths = unwrap<string[]>(await client.rpc("delete_note_page", { p_note_id: id, p_page_id: page.id }));
+      if (paths.length) await images.remove(paths).catch(() => {});
+      const [pages, row] = await Promise.all([
+        this.openNote(id),
+        client.from("notes").select(noteColumns).eq("id", id).eq("note_pages.kind", "wound").single(),
+      ]);
+      return { pages, note: fromNoteRow(unwrap<NoteRow>(row)) };
+    },
+    async saveInk(id, pageNumber, strokes, pageId) {
+      let request = client.from("note_pages").update({ strokes }).eq("note_id", id).eq("page_number", pageNumber);
+      if (pageId) request = request.eq("id", pageId);
+      unwrap(await request.select("note_id").single());
     },
     async imageUrl(path) {
       return unwrap(await images.createSignedUrl(path, 3600)).signedUrl;
@@ -201,13 +213,22 @@ type DemoLibrary = Library & { pages: Record<string, LegacyPage | DemoPage[]> };
 const demoKey = "gods-note-demo-v1";
 
 function firstPage(background: LegacyPage["background"], ratio = DEFAULT_PAGE_RATIO): DemoPage {
-  return { number: 1, kind: "document", background, ratio, strokes: [] };
+  return { id: crypto.randomUUID(), number: 1, kind: "document", background, ratio, strokes: [] };
 }
 
 function demoPages(library: DemoLibrary, id: string): DemoPage[] {
   const value = library.pages[id];
   if (!value) throw new Error("This note could not be found.");
-  return Array.isArray(value) ? value : [{ ...value, number: 1, kind: "document" }];
+  const pages: DemoPage[] = Array.isArray(value) ? value : [{ ...value, number: 1, kind: "document" }];
+  for (const page of pages) page.id ??= crypto.randomUUID();
+  library.pages[id] = pages;
+  return pages;
+}
+
+function demoNote(library: DemoLibrary, note: Note): Note {
+  return { ...note, caseType: CASE_TYPES.includes(note.caseType!) ? note.caseType : null,
+    isOscc: note.isOscc === true || (note.caseType as string) === "OSCC",
+    woundCount: demoPages(library, note.id).filter((page) => page.kind === "wound").length };
 }
 
 function addDemoWounds(library: DemoLibrary, id: string, photos: WoundPhoto[]) {
@@ -215,7 +236,7 @@ function addDemoWounds(library: DemoLibrary, id: string, photos: WoundPhoto[]) {
   const existing = new Set(pages.map((page) => page.photoId));
   for (const photo of photos) {
     if (existing.has(photo.id)) continue;
-    pages.push({ number: (pages.at(-1)?.number ?? 0) + 1, kind: "wound", photoId: photo.id, background: photo.image, ratio: A4_WIDTH / A4_HEIGHT, strokes: [] });
+    pages.push({ id: crypto.randomUUID(), number: (pages.at(-1)?.number ?? 0) + 1, kind: "wound", photoId: photo.id, background: photo.image, ratio: A4_WIDTH / A4_HEIGHT, strokes: [] });
     existing.add(photo.id);
   }
   library.pages[id] = pages;
@@ -236,10 +257,7 @@ export const demoRepository: NoteRepository = {
     const library = await get<DemoLibrary>(demoKey) ?? createDemoLibrary();
     return {
       collections: library.collections,
-      notes: library.notes.map((note) => ({ ...note,
-        caseType: CASE_TYPES.includes(note.caseType!) ? note.caseType : null,
-        isOscc: note.isOscc === true || (note.caseType as string) === "OSCC",
-        woundCount: demoPages(library, note.id).filter((page) => page.kind === "wound").length })),
+      notes: library.notes.map((note) => demoNote(library, note)),
     };
   },
   async createCollection(collection) {
@@ -334,15 +352,38 @@ export const demoRepository: NoteRepository = {
     return firstAddedPage;
   },
   async openNote(id) {
-    const library = await get<DemoLibrary>(demoKey) ?? createDemoLibrary();
-    return demoPages(library, id);
+    let pages: NotePage[] = [];
+    await update<DemoLibrary>(demoKey, (stored) => {
+      const library = stored ?? createDemoLibrary();
+      pages = demoPages(library, id);
+      return library;
+    });
+    return pages;
   },
-  async saveInk(id, pageNumber, strokes) {
+  async deletePage(id, page) {
+    let result: { note: Note; pages: NotePage[] } | undefined;
+    await update<DemoLibrary>(demoKey, (stored) => {
+      const library = stored ?? createDemoLibrary();
+      const note = library.notes.find((entry) => entry.id === id);
+      if (!note) throw new Error("This note could not be found.");
+      const pages = demoPages(library, id);
+      const target = pages.find((entry) => page.id ? entry.id === page.id : entry.number === page.number);
+      if (target && pages.length <= 1) throw new Error("Keep at least one page in the document.");
+      const remaining = pages.filter((entry) => entry !== target);
+      library.pages[id] = remaining;
+      if (target === pages[0]) note.cover = remaining[0].background;
+      result = { note: demoNote(library, note), pages: remaining };
+      return library;
+    });
+    if (!result) throw new Error("Could not delete the page.");
+    return result;
+  },
+  async saveInk(id, pageNumber, strokes, pageId) {
     await update<DemoLibrary>(demoKey, (stored) => {
       const library = stored ?? createDemoLibrary();
       const pages = demoPages(library, id);
       const page = pages.find((item) => item.number === pageNumber);
-      if (!page) throw new Error("This page could not be found.");
+      if (!page || (pageId && page.id !== pageId)) throw new Error("This page could not be found. Reopen the document.");
       page.strokes = strokes;
       library.pages[id] = pages;
       return library;

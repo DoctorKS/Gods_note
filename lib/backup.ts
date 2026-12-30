@@ -79,7 +79,8 @@ export async function exportBackup(library: Library, repository: NoteRepository,
       for (const note of documents) {
         signal.throwIfAborted();
         const path = table + "/" + folderName(note.title, usedDocuments);
-        for (const page of await repository.openNote(note.id)) {
+        const pages = await repository.openNote(note.id);
+        for (const [index, page] of pages.entries()) {
           signal.throwIfAborted();
           let background: Blob | undefined;
           if (typeof page.background === "string") {
@@ -91,7 +92,7 @@ export async function exportBackup(library: Library, repository: NoteRepository,
           }
           const jpg = await pageJpeg(page, background);
           signal.throwIfAborted();
-          addFile(`${path}/${String(page.number).padStart(3, "0")}.jpg`, new Uint8Array(await jpg.arrayBuffer()));
+          addFile(`${path}/${String(index + 1).padStart(3, "0")}.jpg`, new Uint8Array(await jpg.arrayBuffer()));
         }
         onProgress(++done);
       }
